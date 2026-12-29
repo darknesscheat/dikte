@@ -1,12 +1,19 @@
 """Built-in desktop palettes shared by windows and recording indicators."""
 
+import ctypes
 import re
+import sys
 from pathlib import Path
 
-from PyQt6.QtGui import QColor, QPalette
+from PyQt6.QtCore import QEvent, QObject, Qt
+from PyQt6.QtGui import QColor, QGuiApplication, QPainter, QPalette
+from PyQt6.QtWidgets import QStyle, QStyleOption
 
 DEFAULT = "nord"
-NAMES = {"nord": "Nord", "dark": "Classic dark", "light": "Classic light", "dracula": "Dracula"}
+NAMES = {"nord": "Nord", "dark": "Classic dark", "light": "Classic light", "dracula": "Dracula",
+         "night": "Night", "tape": "Tape recorder", "spectra": "Smoked glass"}
+
+LIGHT = {"light", "tape"}
 
 # Nord keeps the original blue workspace colors for existing installations.
 PALETTES = {
@@ -26,14 +33,27 @@ PALETTES = {
                     muted="#BBC0D9", accent="#BD93F9", accent_text="#282A36", hover="#44475A",
                     disabled_text="#9096B0", disabled_bg="#282A36", capture_disabled="#706483",
                     outline="#8288AD", danger="#FF6E6E"),
+    "night": dict(base="#070808", surface="#0E0F10", border="#2B2D2F", text="#F4F5F5",
+                  muted="#A2A5A8", accent="#F4F5F5", accent_text="#0A0B0B", hover="#191A1C",
+                  disabled_text="#7F8386", disabled_bg="#0E0F10", capture_disabled="#55585B",
+                  outline="#5E6265", danger="#FF8A8A"),
+    "tape": dict(base="#E3E5E8", surface="#F4F5F7", border="#B4B9C0", text="#15171A",
+                 muted="#4A4F56", accent="#15171A", accent_text="#FFFFFF", hover="#D3D6DA",
+                 disabled_text="#646A72", disabled_bg="#DADDE1", capture_disabled="#8C929A",
+                 outline="#6D737B", danger="#B3261E"),
+    "spectra": dict(base="#1C1B20", surface="#27262B", border="#45444A", text="#F5F5F7",
+                    muted="#B4B3B9", accent="#EEEEF0", accent_text="#0F0F11", hover="#3A393F",
+                    disabled_text="#8D8C93", disabled_bg="#232227", capture_disabled="#626168",
+                    outline="#85848B", danger="#FF8A8A"),
 }
 
 
-WARN = {"nord": "#EBCB8B", "dark": "#E8C170", "light": "#8F5F00", "dracula": "#F1FA8C"}
+WARN = {"nord": "#EBCB8B", "dark": "#E8C170", "light": "#8F5F00", "dracula": "#F1FA8C", "night": "#E8C170",
+        "tape": "#7C4300", "spectra": "#E8C170"}
 
 # A paused recording's button: the amber of WARN as a surface. The light theme's
 # is dark enough for text, and filled it would be a brown.
-WARN_FILL = {"light": ("#F2B233", "#1D2633")}
+WARN_FILL = {"light": ("#F2B233", "#1D2633"), "tape": ("#F2B233", "#15171A")}
 
 # What is being recorded, the same colour in the window and in the indicator: a
 # dictation or your side of a meeting (`rec`), a command for the assistant
@@ -43,7 +63,7 @@ SOUND_LIGHT = dict(rec="#D52E3F", ask="#7048B4", them="#2460A0")
 
 # Classic dark has a grey accent, the colour of its text: a link there is told
 # from the words around it by a line under it instead of by its colour.
-LINK_LINE = {"dark": "underline"}
+LINK_LINE = {"dark": "underline", "night": "underline", "spectra": "underline"}
 
 # The focus frame of a filled button: the role that stands out from the fill
 # and from the card around it.
@@ -53,7 +73,7 @@ RING = {"light": "text", "dracula": "text"}
 # dark themes a filled card already stands out from the background; on white
 # the light grey fill alone barely does, so the light theme draws a visible
 # edge and the others a faint one.
-CARD_EDGE = {"nord": 0.06, "dark": 0.08, "light": 0.16, "dracula": 0.06}
+CARD_EDGE = {"nord": 0.06, "dark": 0.08, "light": 0.16, "dracula": 0.06, "night": 0.09, "tape": 0.2, "spectra": 0.13}
 
 # What a notice strip is washed into and how strongly: the card fill on the
 # dark themes. On white that grey turns the wash muddy, so the light theme
@@ -87,7 +107,7 @@ def palette(name=DEFAULT):
     colors["warn_tint"] = _mix(colors[under], colors["warn"], amount)
     colors["warn_fill"], colors["on_warn"] = WARN_FILL.get(
         name, (colors["warn"], colors["accent_text"]))
-    colors.update(SOUND_LIGHT if name == "light" else SOUND)
+    colors.update(SOUND_LIGHT if name in LIGHT else SOUND)
     # The edge of a filled card, so it separates from the window in every theme.
     colors["card_edge"] = _mix(colors["surface"], colors["text"],
                                CARD_EDGE.get(name, CARD_EDGE[DEFAULT]))
@@ -483,6 +503,230 @@ QAbstractScrollArea::corner { background: transparent; border: none; }
 """
 
 
+SHAPES = {"night": """
+QLabel#brand, QLabel#heading, QLabel#pagetitle, QLabel#editortitle, QLabel#section,
+QLabel#tiletitle, QGroupBox::title { font-family: Newsreader, Georgia, serif; font-weight: 400; }
+QGroupBox { font-family: Newsreader, Georgia, serif; font-size: {+4}; }
+QLabel#heading { font-size: {+13}; }
+QLabel#brand, QLabel#pagetitle { font-size: {+9}; }
+QLabel#section { font-size: {+5}; }
+QFrame#result QPlainTextEdit#latest {
+    font-family: Newsreader, Georgia, serif; font-size: {+3};
+}
+QFrame#segments { background: transparent; border: none; border-radius: 0; }
+QPushButton#mode { border: none; border-bottom: 1px solid transparent; border-radius: 0; }
+QPushButton#mode:hover { background: transparent; color: @text; }
+QPushButton#mode:checked {
+    background: transparent; border: none; border-bottom: 1px solid @text; font-weight: 500;
+}
+QPushButton#mode:focus { border: 1px solid @outline; border-radius: 6px; }
+QPushButton#settings { background: transparent; border-color: transparent; }
+QPushButton { background: transparent; border-radius: 9px; }
+QPushButton:disabled { background: transparent; }
+QPushButton#capture, QPushButton#capture:focus, QPushButton#capture:disabled {
+    border: none; min-width: 112px; max-width: 112px; min-height: 112px; max-height: 112px;
+}
+QPushButton#capture { background: @{ring:accent}; }
+QPushButton#capture:hover { background: @{ring:accent:outline}; }
+QPushButton#capture:focus { background: @{ring:accent:text}; }
+QPushButton#capture:disabled { background: @{ring:capture_disabled}; }
+QPushButton#capture[live="rec"] { background: @{ring:rec}; }
+QPushButton#capture[live="warn"] { background: @{ring:warn_fill}; }
+QPushButton#capture[live="busy"] { background: @{ring:surface}; }
+QPushButton#pill, QPushButton#pillDanger, QToolButton#pillDanger { background: transparent; }
+QPushButton#pill { border-color: @border; }
+QPushButton#pillDanger, QToolButton#pillDanger { border-color: @border; }
+QToolButton#pillDanger::menu-button { border-left-color: @border; }
+QToolButton#profilechip { background: transparent; border-color: transparent; color: @muted; }
+QLabel#keycap { background: transparent; border: 1px solid @border; color: @muted; font-weight: 500; }
+QFrame#result {
+    background: @surface; border: 1px solid @card_edge; border-radius: 16px;
+}
+QListWidget#rows[card="true"] { background: @surface; border-radius: 16px; }
+QGroupBox {
+    border: none; border-top: 1px solid @border; border-radius: 0; margin-top: 34px; padding-top: 10px;
+}
+QFrame#sectionbox { border: none; border-top: 1px solid @border; border-radius: 0; }
+QListWidget#nav::item { border-radius: 0; border-left: 1px solid transparent; }
+QListWidget#nav::item:hover { background: transparent; color: @text; }
+QListWidget#nav::item:selected { background: transparent; border-left: 1px solid @text; }
+QLineEdit, QPlainTextEdit, QTextBrowser, QListWidget, QComboBox, QSpinBox {
+    border-color: @border; border-radius: 9px;
+}
+""", "tape": """
+QLabel#heading, QLabel#section, QLabel#pagetitle, QLabel#editortitle, QLabel#tiletitle, QLabel#keycap,
+QGroupBox, QPushButton#mode {
+    font-family: Bahnschrift, "DIN Alternate", "Roboto Condensed", sans-serif;
+}
+QLabel#heading { font-size: {+12}; font-weight: 600; }
+QLabel#section, QGroupBox { font-size: {+2}; font-weight: 600; }
+QFrame#segments { background: #CBCFD4; border: none; border-radius: 3px; }
+QPushButton#mode { background: transparent; border: none; border-radius: 2px; color: @muted; }
+QPushButton#mode:hover { background: #D9DCE0; color: @text; }
+QPushButton#mode:checked { background: @surface; color: @text; border: none; }
+QPushButton#mode:focus { border: 1px solid @text; }
+QPushButton, QPushButton#settings, QToolButton#tool, QToolButton#more { border-radius: 3px; }
+QPushButton#settings { background: #CBCFD4; border: none; }
+QPushButton#capture, QPushButton#capture:focus, QPushButton#capture:disabled { border: none; border-radius: 4px; }
+QPushButton#capture:focus { border: 2px solid @outline; }
+QPushButton#pill, QPushButton#pillDanger, QToolButton#pillDanger, QPushButton[live="true"] {
+    background: @surface; border-radius: 3px;
+}
+QToolButton#pillDanger::menu-button { border-radius: 0; }
+QToolButton#profilechip { background: transparent; border: 1px solid @border; border-radius: 3px; }
+QLabel#keycap { background: @text; color: @surface; border: 2px solid @text; border-radius: 3px; }
+QFrame#result, QFrame#card, QListWidget#rows[card="true"], QGroupBox, QFrame#sectionbox {
+    background: @surface; border: none; border-radius: 3px;
+}
+QListWidget#nav::item { border-radius: 3px; }
+QListWidget#nav::item:selected { background: @surface; color: @text; }
+QLineEdit, QPlainTextEdit, QTextBrowser, QListWidget, QComboBox, QSpinBox { border-radius: 3px; }
+QFrame#notice, QFrame#noticeInfo, QFrame#noticeDanger { border-radius: 3px; }
+""", "spectra": """
+QDialog, QWidget#home {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 #2B2935, stop:0.35 #1C1B20, stop:0.7 #201E1C, stop:1 #2D2A22);
+}
+QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }
+QLabel#heading { font-size: {+7}; font-weight: 600; }
+QLabel#section, QGroupBox::title { font-weight: 600; }
+QFrame#segments {
+    background: rgba(255, 255, 255, 14); border: 1px solid rgba(255, 255, 255, 33); border-radius: 19px;
+}
+QPushButton#mode { background: transparent; border: 1px solid transparent; border-radius: 15px; color: @muted; }
+QPushButton#mode:hover { background: rgba(255, 255, 255, 18); color: @text; }
+QPushButton#mode:checked { background: #111014; border: 1px solid #111014; color: @text; font-weight: 600; }
+QPushButton#settings {
+    background: rgba(255, 255, 255, 18); border: 1px solid rgba(255, 255, 255, 33); border-radius: 16px;
+}
+QPushButton { background: rgba(255, 255, 255, 24); border: 1px solid rgba(255, 255, 255, 33); border-radius: 13px; }
+QPushButton:hover { background: rgba(255, 255, 255, 42); }
+QPushButton:disabled { background: rgba(255, 255, 255, 10); }
+QPushButton#primary { background: @accent; color: @accent_text; border-color: @accent; }
+QPushButton#primary:hover { background: #FFFFFF; }
+QPushButton#primary:disabled { background: rgba(255, 255, 255, 14); color: @disabled_text; border-color: @border; }
+QPushButton#link, QPushButton#quiet { background: transparent; border-color: transparent; }
+QPushButton#capture, QPushButton#capture:focus, QPushButton#capture:disabled {
+    border: none; min-width: 112px; max-width: 112px; min-height: 112px; max-height: 112px;
+}
+QPushButton#capture { background: @{glass:accent}; }
+QPushButton#capture:focus { background: @{glass:accent}; }
+QPushButton#capture:disabled { background: @{glass:capture_disabled}; }
+QPushButton#capture[live="rec"] { background: @{glass:rec}; }
+QPushButton#capture[live="warn"] { background: @{glass:warn_fill}; }
+QPushButton#capture[live="busy"] { background: @{glass:hover}; }
+QPushButton#pill, QPushButton#pillDanger, QToolButton#pillDanger { background: rgba(255, 255, 255, 20); }
+QPushButton#pill { border-color: rgba(255, 255, 255, 40); }
+QToolButton#profilechip {
+    background: rgba(255, 255, 255, 22); border-color: rgba(255, 255, 255, 33); border-radius: 13px;
+}
+QLabel#keycap { background: rgba(255, 255, 255, 24); border: 1px solid rgba(255, 255, 255, 40); border-radius: 7px; }
+QFrame#result, QFrame#card, QFrame#sectionbox, QGroupBox, QListWidget#rows[card="true"] {
+    background: @{pane}; border: 1px solid rgba(255, 255, 255, 33); border-radius: 16px;
+}
+QListWidget#nav::item { border: 1px solid transparent; border-radius: 13px; }
+QListWidget#nav::item:hover { background: rgba(255, 255, 255, 14); }
+QListWidget#nav::item:selected { background: #111014; color: @text; border: 1px solid #111014; }
+QLineEdit, QComboBox, QSpinBox {
+    background: rgba(255, 255, 255, 22); border: 1px solid rgba(255, 255, 255, 26); border-radius: 13px;
+}
+QCheckBox { spacing: 10px; }
+QCheckBox::indicator, QCheckBox::indicator:hover, QCheckBox::indicator:checked, QCheckBox::indicator:disabled,
+QCheckBox::indicator:checked:disabled {
+    width: 36px; height: 20px; background: transparent; border: 1px solid transparent; border-radius: 11px;
+    image: url("__ICONS__/switch-off.svg");
+}
+QCheckBox::indicator:checked { image: url("__ICONS__/switch-on.svg"); }
+QCheckBox::indicator:disabled { image: url("__ICONS__/switch-off-disabled.svg"); }
+QCheckBox::indicator:checked:disabled { image: url("__ICONS__/switch-on-disabled.svg"); }
+QCheckBox:focus::indicator { border-color: @outline; }
+"""}
+
+CORNER = {"night": 23.5, "tape": 3, "spectra": 23.5}
+BAR = {"night": 2.0, "tape": 3.0, "spectra": 3.0}
+
+
+PILL = {"spectra": 175}
+SEE_THROUGH = {"spectra": (0x17, 0x16, 0x1B, 0x70)}
+CLEAR = """
+QDialog, QWidget#home {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 rgba(255, 255, 255, 16), stop:1 rgba(255, 255, 255, 5));
+}
+"""
+
+
+class _Accent(ctypes.Structure):
+    _fields_ = [("state", ctypes.c_int), ("flags", ctypes.c_int),
+                ("color", ctypes.c_uint), ("animation", ctypes.c_int)]
+
+
+class _Attribute(ctypes.Structure):
+    _fields_ = [("name", ctypes.c_int), ("data", ctypes.c_void_p), ("size", ctypes.c_size_t)]
+
+
+def _blur(widget, tint):
+    red, green, blue, alpha = tint or (0, 0, 0, 0)
+    accent = _Accent(4 if tint else 0, 2 if tint else 0,
+                     alpha << 24 | blue << 16 | green << 8 | red, 0)
+    if not tint and not widget.property("blurred"):
+        return
+    widget.setProperty("blurred", bool(tint))
+    data = _Attribute(19, ctypes.cast(ctypes.pointer(accent), ctypes.c_void_p), ctypes.sizeof(accent))
+    window = ctypes.c_void_p(int(widget.winId()))
+    ctypes.windll.user32.SetWindowCompositionAttribute(window, ctypes.byref(data))
+    dark = ctypes.c_int(bool(tint))
+    ctypes.windll.dwmapi.DwmSetWindowAttribute(window, 20, ctypes.byref(dark), ctypes.sizeof(dark))
+
+
+class _Blur(QObject):
+    def eventFilter(self, widget, event):
+        if event.type() in (QEvent.Type.Show, QEvent.Type.WinIdChange) and widget.isVisible():
+            _blur(widget, SEE_THROUGH.get(widget.property("dikte_theme")))
+        elif event.type() == QEvent.Type.Paint:
+            name = widget.property("dikte_theme")
+            painter = QPainter(widget)
+            if name not in SEE_THROUGH:
+                painter.fillRect(widget.rect(), QColor(palette(name)["base"]))
+            option = QStyleOption()
+            option.initFrom(widget)
+            widget.style().drawPrimitive(QStyle.PrimitiveElement.PE_Widget, option, painter, widget)
+            painter.end()
+        return False
+
+
+def _see_through(widget, name):
+    if (sys.platform != "win32" or QGuiApplication.platformName() != "windows"
+            or not widget.isWindow() or sys.getwindowsversion().build < 22000):
+        return False
+    if not hasattr(widget, "_blur"):
+        if widget.testAttribute(Qt.WidgetAttribute.WA_WState_Created):
+            return False
+        widget.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        widget._blur = _Blur(widget)
+        widget.installEventFilter(widget._blur)
+    if widget.isVisible():
+        _blur(widget, SEE_THROUGH.get(name))
+    return name in SEE_THROUGH
+
+
+def _ring(colors, fill, line="border"):
+    return (f"qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5, "
+            f"stop:0 {colors[fill]}, stop:0.80 {colors[fill]}, stop:0.82 {colors['base']}, "
+            f"stop:0.96 {colors['base']}, stop:0.975 {colors[line]}, stop:0.99 {colors[line]}, "
+            f"stop:1 {colors['base']})")
+
+
+def _glass(colors, fill):
+    return (f"qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5, "
+            f"stop:0 {colors[fill]}, stop:0.76 {colors[fill]}, stop:0.78 rgba(255, 255, 255, 26), "
+            f"stop:0.95 rgba(255, 255, 255, 26), stop:0.965 rgba(255, 255, 255, 70), "
+            f"stop:0.985 rgba(255, 255, 255, 70), stop:1 rgba(255, 255, 255, 0))")
+
+
+PANE = "qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 rgba(255, 255, 255, 24), stop:1 rgba(255, 255, 255, 12))"
+
+
 # The body text size the type scale is built on when nothing else is known,
 # and the smallest it gets: captions sit a point under it.
 BODY_POINTS = 10.0
@@ -506,7 +750,12 @@ def stylesheet(name=DEFAULT, body=None):
     # in each theme's muted, accent_text and text colours; Nord's have no
     # suffix.
     suffix = f"-{name}" if name in PALETTES and name != "nord" else ""
-    result = _sizes(_STYLE, body).replace("@icon_suffix", suffix)
+    style = re.sub(r"@\{ring:(\w+)(?::(\w+))?\}",
+                   lambda match: _ring(colors, match.group(1), match.group(2) or "border"),
+                   _STYLE + SHAPES.get(name, ""))
+    style = re.sub(r"@\{glass:(\w+)\}", lambda match: _glass(colors, match.group(1)), style)
+    style = style.replace("@{pane}", PANE)
+    result = _sizes(style, body).replace("@icon_suffix", suffix)
     result = result.replace("@link_line", LINK_LINE.get(name, "none"))
     for role, color in sorted(colors.items(), key=lambda item: -len(item[0])):
         result = result.replace("@" + role, color)
@@ -528,4 +777,5 @@ def apply(widget, name=DEFAULT):
     # Read by the painted widgets (list rows, glyphs) that draw their own
     # colours rather than going through the stylesheet.
     widget.setProperty("dikte_theme", name if name in PALETTES else DEFAULT)
-    widget.setStyleSheet(stylesheet(name, max(BODY_POINTS, widget.font().pointSizeF())))
+    sheet = stylesheet(name, max(BODY_POINTS, widget.font().pointSizeF()))
+    widget.setStyleSheet(sheet + CLEAR if _see_through(widget, name) else sheet)

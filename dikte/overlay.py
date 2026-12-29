@@ -487,9 +487,11 @@ class Overlay(QWidget):
     # ---- painting --------------------------------------------------
 
     def set_theme(self, name):
+        self.round, self.bar_width = theme.CORNER.get(name, 12), theme.BAR.get(name)
         self.colors = {key: QColor(value) for key, value in theme.palette(name).items()}
+        self.colors["base"].setAlpha(theme.PILL.get(name, 255))
         # What is recorded has its colours in the theme (rec, ask, them).
-        states = (dict(ok="#187B4B", err="#BD2735", warn="#946000") if name == "light" else
+        states = (dict(ok="#187B4B", err="#BD2735", warn="#946000") if name in theme.LIGHT else
                   dict(ok="#50CD8C", err="#F0645A", warn="#F0B450"))
         self.colors.update({key: QColor(value) for key, value in states.items()})
         self.update()
@@ -503,7 +505,7 @@ class Overlay(QWidget):
         rect = QRectF(0.5, 0.5, self.width() - 1, self.height() - 1)
 
         path = QPainterPath()
-        path.addRoundedRect(rect, 12, 12)
+        path.addRoundedRect(rect, self.round, self.round)
         painter.fillPath(path, self.colors["base"])
         painter.setPen(QPen(self.colors["border"], 1))
         painter.drawPath(path)
@@ -613,7 +615,7 @@ class Overlay(QWidget):
         # the ribbon has to stop earlier.
         left = 46.0
         right = self.width() - (74.0 if self.state == "meeting" else 58.0)
-        bar_w = 2.6
+        bar_w = min(self.bar_width or 2.6, 4.0)
         gap = (right - left - BARS * bar_w) / max(1, BARS - 1)
         return left, bar_w, bar_w + gap
 

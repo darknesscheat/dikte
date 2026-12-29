@@ -1329,6 +1329,8 @@ class _Fade(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
     def paintEvent(self, _event):
+        if self.window().property("dikte_theme") in theme.SEE_THROUGH:
+            return
         solid = QColor(colors_for(self)[self.role])
         clear = QColor(solid)
         clear.setAlpha(0)
@@ -2580,7 +2582,7 @@ class LevelMeter(QWidget):
         width = self.width()
         step = width / max(1, count)
         # Bars that keep their proportion however wide the meter is stretched.
-        bar = min(6.0, max(3.0, step * 0.4))
+        bar = theme.BAR.get(self.window().property("dikte_theme")) or min(6.0, max(3.0, step * 0.4))
         step = (width - bar) / max(1, count - 1)
         mid = self.height() / 2
         tone = QColor(colors[self.role] if self.role in colors else colors["accent"])

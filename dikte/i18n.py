@@ -76,6 +76,9 @@ def name(text, /, case=""):
 
 TR = {
     "Theme": "Tema",
+    "Night": "Gece",
+    "Tape recorder": "Kaset",
+    "Smoked glass": "Buzlu cam",
     "Classic dark": "Klasik karanlık",
     "Classic light": "Klasik beyaz",
     "Local": "Yerel",
